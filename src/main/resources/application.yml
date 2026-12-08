@@ -1,0 +1,9 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/payledger
+    username: payledger
+    password: payledger
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
