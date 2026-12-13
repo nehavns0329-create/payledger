@@ -1,4 +1,9 @@
   services:
+    kafka:
+      image: apache/kafka:3.9.0
+      container_name: payledger-kafka
+      ports:
+        - "9092:9092"
     postgres:
       image: postgres:16
       container_name: payledger-db
