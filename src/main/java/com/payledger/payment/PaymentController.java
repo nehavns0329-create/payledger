@@ -1,7 +1,5 @@
 package com.payledger.payment;
 
-import com.payledger.event.PaymentCreatedEvent;
-import com.payledger.event.PaymentEventPublisher;
 import com.payledger.payment.dto.CreatePaymentRequest;
 import com.payledger.payment.dto.PaymentResponse;
 import jakarta.validation.Valid;
@@ -24,16 +22,13 @@ import java.util.UUID;
 public class PaymentController {
 
     private final PaymentService paymentService;
-    private final PaymentEventPublisher paymentEventPublisher;
 
     @PostMapping
     public ResponseEntity<PaymentResponse> create(
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody CreatePaymentRequest request) {
-        PaymentResponse response = paymentService.transfer(idempotencyKey, request);
-        // Naive version: publishes after the database commit. Day 11 replaces this with the Outbox pattern.
-        paymentEventPublisher.publish(PaymentCreatedEvent.from(response));
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(paymentService.transfer(idempotencyKey, request));
     }
 
     @GetMapping("/{id}")

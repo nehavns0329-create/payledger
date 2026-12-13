@@ -8,6 +8,8 @@ import com.payledger.common.InvalidPaymentException;
 import com.payledger.ledger.EntryType;
 import com.payledger.ledger.LedgerEntry;
 import com.payledger.ledger.LedgerEntryRepository;
+import com.payledger.outbox.OutboxEvent;
+import com.payledger.outbox.OutboxEventRepository;
 import com.payledger.payment.dto.CreatePaymentRequest;
 import com.payledger.payment.dto.PaymentResponse;
 import org.junit.jupiter.api.Test;
@@ -42,6 +44,9 @@ class PaymentServiceTest {
 
     @Mock
     LedgerEntryRepository ledgerEntryRepository;
+
+    @Mock
+    OutboxEventRepository outboxEventRepository;
 
     @InjectMocks
     PaymentService paymentService;
@@ -82,6 +87,11 @@ class PaymentServiceTest {
         assertEquals(toId, entries.get(1).getAccountId());
         assertEquals(new BigDecimal("250.00"), entries.get(0).getAmount());
         assertEquals(new BigDecimal("250.00"), entries.get(1).getAmount());
+
+        ArgumentCaptor<OutboxEvent> outboxCaptor = ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEventRepository).save(outboxCaptor.capture());
+        assertEquals("payment.created", outboxCaptor.getValue().getEventType());
+        assertEquals(response.id(), outboxCaptor.getValue().getAggregateId());
     }
 
     @Test
@@ -95,7 +105,7 @@ class PaymentServiceTest {
                 new CreatePaymentRequest(UUID.randomUUID(), UUID.randomUUID(), new BigDecimal("10.00"), "INR"));
 
         assertEquals(existing.getId(), response.id());
-        verifyNoInteractions(accountRepository, ledgerEntryRepository);
+        verifyNoInteractions(accountRepository, ledgerEntryRepository, outboxEventRepository);
         verify(paymentRepository, never()).save(any(Payment.class));
     }
 
@@ -111,7 +121,7 @@ class PaymentServiceTest {
                 new CreatePaymentRequest(fromId, toId, new BigDecimal("500.00"), "INR")));
 
         verify(paymentRepository, never()).save(any(Payment.class));
-        verifyNoInteractions(ledgerEntryRepository);
+        verifyNoInteractions(ledgerEntryRepository, outboxEventRepository);
     }
 
     @Test
@@ -122,7 +132,7 @@ class PaymentServiceTest {
         assertThrows(InvalidPaymentException.class, () -> paymentService.transfer("k1",
                 new CreatePaymentRequest(id, id, new BigDecimal("10.00"), "INR")));
 
-        verifyNoInteractions(accountRepository, ledgerEntryRepository);
+        verifyNoInteractions(accountRepository, ledgerEntryRepository, outboxEventRepository);
     }
 
     @Test
@@ -136,7 +146,7 @@ class PaymentServiceTest {
         assertThrows(InvalidPaymentException.class, () -> paymentService.transfer("k1",
                 new CreatePaymentRequest(fromId, toId, new BigDecimal("10.00"), "USD")));
 
-        verifyNoInteractions(ledgerEntryRepository);
+        verifyNoInteractions(ledgerEntryRepository, outboxEventRepository);
     }
 
     @Test
@@ -155,6 +165,6 @@ class PaymentServiceTest {
         assertThrows(InvalidPaymentException.class, () -> paymentService.transfer("  ",
                 new CreatePaymentRequest(UUID.randomUUID(), UUID.randomUUID(), new BigDecimal("10.00"), "INR")));
 
-        verifyNoInteractions(accountRepository, paymentRepository, ledgerEntryRepository);
+        verifyNoInteractions(accountRepository, paymentRepository, ledgerEntryRepository, outboxEventRepository);
     }
 }

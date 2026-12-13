@@ -6,9 +6,13 @@ import com.payledger.common.AccountNotFoundException;
 import com.payledger.common.InsufficientFundsException;
 import com.payledger.common.InvalidPaymentException;
 import com.payledger.common.PaymentNotFoundException;
+import com.payledger.event.PaymentCreatedEvent;                   // NEW (Edit A)
+import com.payledger.event.PaymentEventPublisher;                 // NEW (Edit A)
 import com.payledger.ledger.EntryType;
 import com.payledger.ledger.LedgerEntry;
 import com.payledger.ledger.LedgerEntryRepository;
+import com.payledger.outbox.OutboxEvent;                          // NEW (Edit A)
+import com.payledger.outbox.OutboxEventRepository;                // NEW (Edit A)
 import com.payledger.payment.dto.CreatePaymentRequest;
 import com.payledger.payment.dto.PaymentResponse;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +29,7 @@ public class PaymentService {
     private final AccountRepository accountRepository;
     private final PaymentRepository paymentRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
+    private final OutboxEventRepository outboxEventRepository;    // NEW (Edit B)
 
     @Transactional
     public PaymentResponse transfer(String idempotencyKey, CreatePaymentRequest request) {
@@ -32,7 +37,7 @@ public class PaymentService {
             throw new InvalidPaymentException("Idempotency-Key must be between 1 and 100 characters");
         }
 
-        // 1. Idempotency: a repeated key returns the original result and moves no money
+        // 1. Idempotency: a repeated key returns the original result, moves no money, creates no event
         Optional<Payment> existing = paymentRepository.findByIdempotencyKey(idempotencyKey);
         if (existing.isPresent()) {
             return PaymentResponse.from(existing.get());
@@ -73,7 +78,13 @@ public class PaymentService {
         ledgerEntryRepository.save(entry(payment, from.getId(), EntryType.DEBIT));
         ledgerEntryRepository.save(entry(payment, to.getId(), EntryType.CREDIT));
 
-        return PaymentResponse.from(payment);
+        // 6. Outbox: the event is saved in the SAME transaction as the payment      // NEW (Edit C)
+        PaymentResponse response = PaymentResponse.from(payment);                    // NEW (Edit C)
+        outboxEventRepository.save(OutboxEvent.pending(                              // NEW (Edit C)
+                "PAYMENT", payment.getId(), PaymentEventPublisher.TOPIC,             // NEW (Edit C)
+                PaymentCreatedEvent.from(response).toJson()));                       // NEW (Edit C)
+
+        return response;                                                             // CHANGED (Edit C)
     }
 
     @Transactional(readOnly = true)
