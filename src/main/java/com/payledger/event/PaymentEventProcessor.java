@@ -20,7 +20,11 @@ public class PaymentEventProcessor {
             log.info("Duplicate event {} skipped", id);
             return;
         }
-
+        // Demo only: lets us simulate a failing message
+        if (payload.contains("\"fail\":true")) {
+            log.warn("Processing failed for event {}", eventKey);
+            throw new IllegalStateException("Simulated failure for event " + eventKey);
+        }
         // Real work would go here (send an email or SMS). We only log it.
         log.info("Processing payment event {}: {}", eventKey, payload);
 

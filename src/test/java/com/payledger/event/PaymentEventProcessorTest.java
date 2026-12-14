@@ -8,6 +8,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @ExtendWith(MockitoExtension.class)
 class PaymentEventProcessorTest {
@@ -32,6 +33,13 @@ class PaymentEventProcessorTest {
         when(repository.existsById("c:k1")).thenReturn(true);
 
         processor.process("c", "k1", "{}");
+
+        verify(repository, never()).save(any());
+    }
+    @Test
+    void failsAndDoesNotRememberEventWhenProcessingFails() {
+        assertThrows(IllegalStateException.class,
+                () -> processor.process("c", "k2", "{\"fail\":true}"));
 
         verify(repository, never()).save(any());
     }
