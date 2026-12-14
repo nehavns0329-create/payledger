@@ -22,6 +22,7 @@ public class AccountService {
         account.setHolderName(request.holderName());
         account.setAccountNumber("PL" + ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
         account.setBalance(request.openingBalance());
+        account.setOpeningBalance(request.openingBalance());
         account.setCurrency(request.currency().toUpperCase());
         return AccountResponse.from(accountRepository.save(account));
     }

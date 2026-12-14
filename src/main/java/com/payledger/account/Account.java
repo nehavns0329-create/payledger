@@ -29,6 +29,9 @@ public class Account {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal balance;
 
+    @Column(name = "opening_balance", nullable = false, precision = 19, scale = 2, updatable = false)
+    private BigDecimal openingBalance;
+
     @Column(nullable = false, length = 3)
     private String currency;
 
