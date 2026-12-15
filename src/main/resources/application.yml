@@ -19,3 +19,7 @@ spring:
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       properties:
         "[max.block.ms]": 5000
+payledger:
+  jwt:
+    secret: ${JWT_SECRET:dev-only-secret-change-me-at-least-32-characters}
+    expiry-minutes: 60
