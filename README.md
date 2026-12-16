@@ -1,63 +1,44 @@
 # PayLedger
 
-A mini banking and payments service built with Java 17, Spring Boot and PostgreSQL. It focuses on correctness: money transfers that are safe to retry, a double-entry ledger, and protection against concurrent updates.
+[![CI](https://github.com/nehavns0329-create/payledger/actions/workflows/ci.yml/badge.svg)](https://github.com/nehavns0329-create/payledger/actions/workflows/ci.yml)
+
+A small payments backend I built to practise the problems real payment systems have to solve: **never charging twice, never losing money under concurrency, and keeping an auditable trail of every movement.**
+
+Java 17 · Spring Boot · PostgreSQL · Kafka · Redis · Docker
+
+> This is a learning project with synthetic data only. It is not a production payment system.
+
+## What it does
+
+Users register, open accounts, and transfer money between accounts. Every transfer is written to a double-entry ledger, and a `payment.created` event is published to Kafka through a transactional outbox.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Client["Client"] --> API["PayLedger API<br/>Spring Boot<br/>JWT auth + rate limiting"]
+    API --> PG[("PostgreSQL<br/>accounts, payments, ledger,<br/>outbox, users")]
+    API <--> Redis[("Redis<br/>rate-limit counters<br/>account cache")]
+    PG --> Poller["Outbox poller"]
+    Poller --> Kafka{{"Kafka<br/>payment.created"}}
+    Kafka --> Consumer["Idempotent consumer<br/>retry with backoff"]
+    Consumer -.->|"after retries fail"| DLT{{"payment.created.DLT"}}
+```
 
 ## Features
-- Accounts and money transfers between accounts
-- **Idempotent payment API**: the `Idempotency-Key` header makes retries safe (a repeated key returns the original payment and moves no money)
-- **Double-entry ledger**: every payment writes one DEBIT and one CREDIT of equal amount in the same transaction
-- **Optimistic locking** (`@Version`) to prevent lost updates on concurrent balance changes
-- Request validation and consistent error responses (RFC 7807 `ProblemDetail`)
-- Schema managed with Flyway migrations
-- Unit tests with JUnit 5 and Mockito
 
-## Tech stack
-Java 17, Spring Boot, Spring Data JPA, PostgreSQL 16, Flyway, Docker Compose, JUnit 5, Mockito, Maven
+**Money safety**
+- **Idempotency keys** – a transfer needs an `Idempotency-Key` header. Replaying the same key returns the original payment instead of moving money twice.
+- **Optimistic locking** (`@Version`) – concurrent updates to the same account cannot silently overwrite each other. Covered by concurrency tests.
+- **Double-entry ledger** – every transfer writes a debit and a credit entry in the same transaction as the balance change.
+- **Reconciliation endpoint** – checks that each account balance matches its opening balance plus its ledger entries, and reports any mismatch.
 
-## Run locally
-1. Start PostgreSQL: `docker compose up -d`
-2. Start the app: `./mvnw spring-boot:run`
-3. The API runs on `http://localhost:8080`
+**Messaging**
+- **Transactional outbox** – the event is saved in the same database transaction as the payment, then a poller publishes it to Kafka. No event is lost if Kafka is down at that moment.
+- **Idempotent consumer** – processed event ids are recorded, so a redelivered event is not handled twice.
+- **Retry with backoff and a dead-letter topic** – events that keep failing are moved to `payment.created.DLT`.
 
-## API
-| Method | Path | Description |
-|---|---|---|
-| POST | `/api/v1/accounts` | Create an account |
-| GET | `/api/v1/accounts/{id}` | Get an account |
-| POST | `/api/v1/payments` | Transfer money (requires `Idempotency-Key` header) |
-| GET | `/api/v1/payments/{id}` | Get a payment |
-
-### Example
-```
-curl -X POST localhost:8080/api/v1/accounts -H "Content-Type: application/json" \
-  -d '{"holderName":"Asha","openingBalance":1000.00,"currency":"INR"}'
-
-curl -X POST localhost:8080/api/v1/payments -H "Content-Type: application/json" \
-  -H "Idempotency-Key: pay-001" \
-  -d '{"fromAccountId":"<id>","toAccountId":"<id>","amount":250.00,"currency":"INR"}'
-```
-
-### Error responses
-| Status | Meaning |
-|---|---|
-| 400 | Invalid or missing input |
-| 404 | Account or payment not found |
-| 409 | Concurrent update or duplicate request, safe to retry |
-| 422 | Business rule failed (insufficient funds, currency mismatch, same account) |
-
-## Design decisions
-- **Money is stored as `NUMERIC(19,2)` and `BigDecimal`**, never floating point.
-- **A unique constraint on the idempotency key** guarantees one payment per key, even for simultaneous requests.
-- **Each payment writes a DEBIT and a CREDIT in one transaction**, so balances and ledger can never disagree.
-- **Optimistic locking** detects two payments changing the same balance at once; the loser gets a 409 and can retry.
-- **DTOs** keep the database entities out of the API.
-
-## Tests
-`./mvnw test`
-
-## Roadmap
-- Kafka with the Outbox pattern for payment events
-- Idempotent consumers, retries and dead-letter topic
-- Bulk payment file processing and reconciliation job
-- JWT security, Redis cache and rate limiting
-- Dockerized app and GitHub Actions CI
+**Security and protection**
+- **JWT authentication** (HS256), BCrypt password hashing, and `USER` / `ADMIN` roles. The reconciliation endpoint is admin-only.
+- **Redis rate limiting** – fixed window per user (or per IP for auth routes). Returns `429` with a `Retry-After` header.
+- **Redis cache-aside for account lookups** – 60 s TTL, evicted after the transaction
