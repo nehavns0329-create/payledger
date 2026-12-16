@@ -23,3 +23,6 @@ payledger:
   jwt:
     secret: ${JWT_SECRET:dev-only-secret-change-me-at-least-32-characters}
     expiry-minutes: 60
+  ratelimit:
+    api-per-minute: 60
+    auth-per-minute: 10
