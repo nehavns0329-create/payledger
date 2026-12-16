@@ -26,3 +26,5 @@ payledger:
   ratelimit:
     api-per-minute: 60
     auth-per-minute: 10
+  cache:
+    account-ttl-seconds: 60

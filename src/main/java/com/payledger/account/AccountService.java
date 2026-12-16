@@ -15,6 +15,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public class AccountService {
 
     private final AccountRepository accountRepository;
+    private final AccountCache accountCache;
 
     @Transactional
     public AccountResponse create(CreateAccountRequest request) {
@@ -27,10 +28,15 @@ public class AccountService {
         return AccountResponse.from(accountRepository.save(account));
     }
 
+    // Cache-aside: Redis first, database on a miss, then store the result for a short TTL.
     @Transactional(readOnly = true)
     public AccountResponse get(UUID id) {
-        return accountRepository.findById(id)
-                .map(AccountResponse::from)
-                .orElseThrow(() -> new AccountNotFoundException(id));
+        return accountCache.find(id).orElseGet(() -> {
+            AccountResponse response = accountRepository.findById(id)
+                    .map(AccountResponse::from)
+                    .orElseThrow(() -> new AccountNotFoundException(id));
+            accountCache.put(response);
+            return response;
+        });
     }
 }

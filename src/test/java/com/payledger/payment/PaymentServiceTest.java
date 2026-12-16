@@ -1,6 +1,7 @@
 package com.payledger.payment;
 
 import com.payledger.account.Account;
+import com.payledger.account.AccountCache;
 import com.payledger.account.AccountRepository;
 import com.payledger.common.AccountNotFoundException;
 import com.payledger.common.InsufficientFundsException;
@@ -48,6 +49,9 @@ class PaymentServiceTest {
     @Mock
     OutboxEventRepository outboxEventRepository;
 
+    @Mock
+    AccountCache accountCache;
+
     @InjectMocks
     PaymentService paymentService;
 
@@ -92,6 +96,8 @@ class PaymentServiceTest {
         verify(outboxEventRepository).save(outboxCaptor.capture());
         assertEquals("payment.created", outboxCaptor.getValue().getEventType());
         assertEquals(response.id(), outboxCaptor.getValue().getAggregateId());
+
+        verify(accountCache).evictAfterCommit(fromId, toId);
     }
 
     @Test

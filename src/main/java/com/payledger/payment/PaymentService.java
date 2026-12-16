@@ -1,18 +1,19 @@
 package com.payledger.payment;
 
 import com.payledger.account.Account;
+import com.payledger.account.AccountCache;
 import com.payledger.account.AccountRepository;
 import com.payledger.common.AccountNotFoundException;
 import com.payledger.common.InsufficientFundsException;
 import com.payledger.common.InvalidPaymentException;
 import com.payledger.common.PaymentNotFoundException;
-import com.payledger.event.PaymentCreatedEvent;                   // NEW (Edit A)
-import com.payledger.event.PaymentEventPublisher;                 // NEW (Edit A)
+import com.payledger.event.PaymentCreatedEvent;
+import com.payledger.event.PaymentEventPublisher;
 import com.payledger.ledger.EntryType;
 import com.payledger.ledger.LedgerEntry;
 import com.payledger.ledger.LedgerEntryRepository;
-import com.payledger.outbox.OutboxEvent;                          // NEW (Edit A)
-import com.payledger.outbox.OutboxEventRepository;                // NEW (Edit A)
+import com.payledger.outbox.OutboxEvent;
+import com.payledger.outbox.OutboxEventRepository;
 import com.payledger.payment.dto.CreatePaymentRequest;
 import com.payledger.payment.dto.PaymentResponse;
 import lombok.RequiredArgsConstructor;
@@ -29,7 +30,8 @@ public class PaymentService {
     private final AccountRepository accountRepository;
     private final PaymentRepository paymentRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
-    private final OutboxEventRepository outboxEventRepository;    // NEW (Edit B)
+    private final OutboxEventRepository outboxEventRepository;
+    private final AccountCache accountCache;
 
     @Transactional
     public PaymentResponse transfer(String idempotencyKey, CreatePaymentRequest request) {
@@ -78,13 +80,16 @@ public class PaymentService {
         ledgerEntryRepository.save(entry(payment, from.getId(), EntryType.DEBIT));
         ledgerEntryRepository.save(entry(payment, to.getId(), EntryType.CREDIT));
 
-        // 6. Outbox: the event is saved in the SAME transaction as the payment      // NEW (Edit C)
-        PaymentResponse response = PaymentResponse.from(payment);                    // NEW (Edit C)
-        outboxEventRepository.save(OutboxEvent.pending(                              // NEW (Edit C)
-                "PAYMENT", payment.getId(), PaymentEventPublisher.TOPIC,             // NEW (Edit C)
-                PaymentCreatedEvent.from(response).toJson()));                       // NEW (Edit C)
+        // 6. Outbox: the event is saved in the SAME transaction as the payment
+        PaymentResponse response = PaymentResponse.from(payment);
+        outboxEventRepository.save(OutboxEvent.pending(
+                "PAYMENT", payment.getId(), PaymentEventPublisher.TOPIC,
+                PaymentCreatedEvent.from(response).toJson()));
 
-        return response;                                                             // CHANGED (Edit C)
+        // 7. Drop both cached accounts once this transaction has committed
+        accountCache.evictAfterCommit(from.getId(), to.getId());
+
+        return response;
     }
 
     @Transactional(readOnly = true)
