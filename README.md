@@ -63,3 +63,76 @@ docker compose up -d --build
 This starts PostgreSQL, Kafka, Redis and the app. The API is at `http://localhost:8080`. Flyway creates the schema on first start.
 
 Stop everything with `docker compose down` (add `-v` to also delete the database volume).
+
+## Try it
+
+```bash
+# 1. Register and log in
+curl -s -X POST http://localhost:8080/api/v1/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"demo","password":"Demo#12345"}'
+
+TOKEN=$(curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"demo","password":"Demo#12345"}' | grep -o 'eyJ[^"]*')
+
+# 2. Create two accounts (copy the returned ids)
+curl -s -X POST http://localhost:8080/api/v1/accounts \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"holderName":"Asha","openingBalance":1000.00,"currency":"INR"}'
+
+curl -s -X POST http://localhost:8080/api/v1/accounts \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"holderName":"Ravi","openingBalance":500.00,"currency":"INR"}'
+
+# 3. Transfer money (send the same Idempotency-Key twice: money moves once)
+curl -s -X POST http://localhost:8080/api/v1/payments \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: demo-1' \
+  -d '{"fromAccountId":"<ASHA_ID>","toAccountId":"<RAVI_ID>","amount":25.00,"currency":"INR"}'
+```
+
+## API
+
+A ready-to-run request collection for every endpoint is in [`docs/api.http`](docs/api.http). Open it in IntelliJ IDEA and click the green play icon next to a request.
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/v1/auth/register` | none | Create a user |
+| POST | `/api/v1/auth/login` | none | Get a JWT |
+| POST | `/api/v1/accounts` | user | Open an account |
+| GET | `/api/v1/accounts/{id}` | user | Read an account (cached) |
+| POST | `/api/v1/payments` | user | Transfer money (needs `Idempotency-Key`) |
+| GET | `/api/v1/payments/{id}` | user | Read a payment |
+| POST | `/api/v1/payments/bulk` | user | Upload a CSV (`fromAccountId,toAccountId,amount,currency`) with a `Batch-Id` header |
+| GET | `/api/v1/reconciliation` | admin | Check balances against the ledger |
+
+To try the admin endpoint locally, promote your user in the database:
+
+```bash
+docker exec payledger-db psql -U payledger -d payledger \
+  -c "UPDATE app_users SET role='ADMIN' WHERE username='demo';"
+```
+
+Then log in again to get a token that carries the new role.
+
+## Design decisions
+
+- **Outbox instead of publishing to Kafka inside the request.** Writing the event with the payment in one transaction means the database and Kafka can never disagree.
+- **Optimistic locking instead of row locks for transfers.** Conflicts are rare and detected cheaply; a conflicting writer gets an error rather than waiting.
+- **Evict the cache after commit, not before.** Evicting earlier lets a concurrent read put the old balance back.
+- **Fail open on Redis.** Redis improves performance and protects the API, but is not required for correctness, so an outage should not take payments down.
+
+## Known limitations
+
+- The rate limiter is a fixed window, so a burst can pass at a window boundary. A sliding window or token bucket would fix that.
+- A cache read that started just before a commit can still store a stale value, bounded by the 60 s TTL. Versioned cache keys would remove it.
+- One outbox poller. Scaling to several would need `SELECT ... FOR UPDATE SKIP LOCKED`.
+- The default JWT secret in `application.yml` is for local use only. Set the `JWT_SECRET` environment variable for anything else.
+- An optimistic-lock conflict is returned to the client; there is no automatic retry yet.
+- Replaying an idempotency key returns the original payment with `201` again; `200` would be the more conventional status for a replay.
+
+## Tech stack
+
+Java 17, Spring Boot, Spring Security (OAuth2 resource server / Nimbus JWT), Spring Data JPA, Spring Kafka, Spring Data Redis, PostgreSQL 16, Kafka, Redis 7, Flyway, Testcontainers, Docker Compose, Maven, GitHub Actions.

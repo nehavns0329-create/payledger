@@ -107,3 +107,22 @@ Authorization: Bearer {{token}}
 ###   docker exec payledger-db psql -U payledger -d payledger -c "UPDATE app_users SET role='ADMIN' WHERE username='demo';"
 GET {{host}}/api/v1/reconciliation
 Authorization: Bearer {{token}}
+
+
+### 11. Bulk payments from a CSV – one transaction per row.
+### Batch-Id is required; each row gets the key bulk-<Batch-Id>-<row>, so re-sending the same batch is safe.
+### Rows 1 and 2 should succeed. Row 3 uses an account that does not exist, so only that row fails.
+POST {{host}}/api/v1/payments/bulk
+Authorization: Bearer {{token}}
+Batch-Id: demo-batch-1
+Content-Type: multipart/form-data; boundary=WebAppBoundary
+
+--WebAppBoundary
+Content-Disposition: form-data; name="file"; filename="bulk.csv"
+Content-Type: text/csv
+
+fromAccountId,toAccountId,amount,currency
+{{ashaId}},{{raviId}},10.00,INR
+{{ashaId}},{{raviId}},15.50,INR
+{{ashaId}},00000000-0000-0000-0000-000000000000,5.00,INR
+--WebAppBoundary--
