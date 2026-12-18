@@ -1,0 +1,109 @@
+### PayLedger API – run the requests top to bottom with the green play button.
+### Start the app first:  docker compose up -d
+
+@host = http://localhost:8080
+
+### 1. Register a user (run once; a second run fails because the name is taken)
+POST {{host}}/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "username": "demo",
+  "password": "Demo#12345"
+}
+
+### 2. Log in – the token is saved and used by every request below
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "username": "demo",
+  "password": "Demo#12345"
+}
+
+> {%
+    client.global.set("token", JSON.stringify(response.body).match(/eyJ[^"]+/)[0]);
+%}
+
+### 3. Open the first account
+POST {{host}}/api/v1/accounts
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "holderName": "Asha",
+  "openingBalance": 1000.00,
+  "currency": "INR"
+}
+
+> {%
+    client.global.set("ashaId", response.body.id);
+%}
+
+### 4. Open the second account
+POST {{host}}/api/v1/accounts
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "holderName": "Ravi",
+  "openingBalance": 500.00,
+  "currency": "INR"
+}
+
+> {%
+    client.global.set("raviId", response.body.id);
+%}
+
+### 5. Read an account (served from the Redis cache after the first call)
+GET {{host}}/api/v1/accounts/{{ashaId}}
+Authorization: Bearer {{token}}
+
+### 6. Transfer 25.00 from Asha to Ravi (needs an Idempotency-Key)
+POST {{host}}/api/v1/payments
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Idempotency-Key: demo-payment-1
+
+{
+  "fromAccountId": "{{ashaId}}",
+  "toAccountId": "{{raviId}}",
+  "amount": 25.00,
+  "currency": "INR"
+}
+
+> {%
+    client.global.set("paymentId", response.body.id);
+%}
+
+### 7. Send the SAME request again – you get the original payment back, money moves only once
+### (Same payment id and createdAt as request 6; the status code is 201 again.)
+POST {{host}}/api/v1/payments
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Idempotency-Key: demo-payment-1
+
+{
+  "fromAccountId": "{{ashaId}}",
+  "toAccountId": "{{raviId}}",
+  "amount": 25.00,
+  "currency": "INR"
+}
+
+### 8. Read the payment
+GET {{host}}/api/v1/payments/{{paymentId}}
+Authorization: Bearer {{token}}
+
+### 9. Check balances changed (Asha 975.00, Ravi 525.00)
+GET {{host}}/api/v1/accounts/{{ashaId}}
+Authorization: Bearer {{token}}
+
+###
+GET {{host}}/api/v1/accounts/{{raviId}}
+Authorization: Bearer {{token}}
+
+### 10. Reconciliation – ADMIN only. A normal user gets 403.
+### To try it, promote the user, then run request 2 (login) again:
+###   docker exec payledger-db psql -U payledger -d payledger -c "UPDATE app_users SET role='ADMIN' WHERE username='demo';"
+GET {{host}}/api/v1/reconciliation
+Authorization: Bearer {{token}}

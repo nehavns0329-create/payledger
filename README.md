@@ -41,4 +41,25 @@ flowchart LR
 **Security and protection**
 - **JWT authentication** (HS256), BCrypt password hashing, and `USER` / `ADMIN` roles. The reconciliation endpoint is admin-only.
 - **Redis rate limiting** – fixed window per user (or per IP for auth routes). Returns `429` with a `Retry-After` header.
-- **Redis cache-aside for account lookups** – 60 s TTL, evicted after the transaction
+- **Redis cache-aside for account lookups** – 60 s TTL, evicted after the transaction commits so a concurrent read cannot re-cache an old balance. Money movement never reads balances from the cache.
+- Both Redis features **fail open**: if Redis is down, requests still succeed.
+
+**Also**
+- **Bulk payments** from a CSV upload, one transaction per row, so one bad row does not fail the whole file.
+- **Flyway** migrations, schema validated by Hibernate (`ddl-auto: validate`).
+- **28 automated tests**, including Testcontainers integration tests (Postgres, Kafka) and concurrency tests.
+- **GitHub Actions CI** builds and runs the full test suite on every push.
+
+## Quick start
+
+You only need Docker.
+
+```bash
+git clone https://github.com/nehavns0329-create/payledger.git
+cd payledger
+docker compose up -d --build
+```
+
+This starts PostgreSQL, Kafka, Redis and the app. The API is at `http://localhost:8080`. Flyway creates the schema on first start.
+
+Stop everything with `docker compose down` (add `-v` to also delete the database volume).
