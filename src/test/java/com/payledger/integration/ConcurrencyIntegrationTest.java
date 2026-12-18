@@ -72,9 +72,6 @@ class ConcurrencyIntegrationTest {
                 new CreatePaymentRequest(sender.id(), receiver.id(), HUNDRED, "INR")));
 
         int ok = outcome.successes().size();
-        System.out.println(">>> Concurrent transfers: succeeded=" + ok
-                + ", rejected=" + outcome.failures().size());
-        outcome.failures().forEach(f -> System.out.println(">>>   rejected with: " + f.getClass().getSimpleName()));
 
         BigDecimal senderBalance = accountService.get(sender.id()).balance();
         BigDecimal receiverBalance = accountService.get(receiver.id()).balance();
@@ -100,10 +97,6 @@ class ConcurrencyIntegrationTest {
         CreatePaymentRequest request = new CreatePaymentRequest(sender.id(), receiver.id(), HUNDRED, "INR");
 
         Outcome outcome = runConcurrently(10, () -> paymentService.transfer(key, request));
-
-        System.out.println(">>> Same key x10: succeeded=" + outcome.successes().size()
-                + ", rejected=" + outcome.failures().size());
-        outcome.failures().forEach(f -> System.out.println(">>>   rejected with: " + f.getClass().getSimpleName()));
 
         assertFalse(outcome.successes().isEmpty(), "at least one request must succeed");
         long distinctPaymentIds = outcome.successes().stream().map(PaymentResponse::id).distinct().count();
